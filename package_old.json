@@ -1,0 +1,17 @@
+{
+  "name": "dfx-web",
+  "type": "module",
+  "scripts": {
+    "prepare": "mkdir -p public && cp -n dfx.js dfx.wasm public/ 2>/dev/null || true",
+    "dev": "npm run prepare && vite",
+    "build": "npm run prepare && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.21"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.3.5"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "dfx-web",
+  "type": "module",
+  "scripts": {
+    "prepare": "node -e \"const fs=require('fs'); fs.mkdirSync('public',{recursive:true}); for (const file of ['dfx.js','dfx.wasm']) { const dest='public/' + file; if (!fs.existsSync(dest)) fs.copyFileSync(file,dest); }\"",
+    "dev": "npm run prepare && vite",
+    "build": "npm run prepare && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.21"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.3.5"
+  }
+}

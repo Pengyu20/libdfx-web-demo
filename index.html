@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DFX Health Monitor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0d0d0d;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 1rem;
+      gap: 1rem;
+    }
+
+    h1 { font-size: 1.4rem; color: #00ff88; letter-spacing: 0.05em; }
+
+    .config-panel {
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 8px;
+      padding: 1rem;
+      width: 100%;
+      max-width: 660px;
+      display: grid;
+      gap: 0.5rem;
+    }
+    .config-panel label { font-size: 0.8rem; color: #888; }
+    .config-panel input, .config-panel select {
+      width: 100%;
+      background: #111;
+      border: 1px solid #444;
+      color: #e0e0e0;
+      padding: 0.4rem 0.6rem;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      font-family: monospace;
+    }
+
+    .btn-row { display: flex; gap: 0.5rem; }
+    button {
+      padding: 0.5rem 1.2rem;
+      border-radius: 5px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: opacity 0.15s;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #prepareBtn { background: #00cfff; color: #000; width: 100%; }
+    #startBtn   { background: #00ff88; color: #000; flex: 1; }
+    #cancelBtn  { background: #ff4040; color: #fff; }
+
+    /* ---- video area ---- */
+    .video-wrap {
+      position: relative;
+      width: 640px;
+      height: 480px;
+    }
+    #video {
+      display: block;
+      width: 640px;
+      height: 480px;
+      border-radius: 6px;
+      background: #111;
+      object-fit: cover;
+    }
+    #overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* ---- init progress overlay (shown over video while preparing) ---- */
+    #init-overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      background: rgba(0, 0, 0, 0.72);
+      border-radius: 6px;
+      padding: 1.5rem;
+    }
+    #init-overlay.visible { display: flex; }
+    #init-label {
+      font-size: 0.9rem;
+      color: #e0e0e0;
+      text-align: center;
+    }
+    .progress-track {
+      width: 80%;
+      max-width: 360px;
+      height: 6px;
+      background: #333;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #00cfff;
+      border-radius: 3px;
+      transition: width 0.2s ease;
+    }
+    #init-pct { font-size: 0.75rem; color: #888; }
+
+    /* ---- start / cancel buttons overlaid on bottom of video ---- */
+    .video-btn-bar {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 0.6rem;
+      z-index: 10;
+    }
+    .video-btn-bar button {
+      backdrop-filter: blur(4px);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    }
+
+    /* ---- countdown ring ---- */
+    #countdown-wrap {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      z-index: 10;
+    }
+    #countdown-wrap.visible { display: flex; }
+    #countdown-svg { width: 52px; height: 52px; }
+    #countdown-ring {
+      fill: none;
+      stroke: #00cfff;
+      stroke-width: 4;
+      stroke-linecap: round;
+      transform-origin: center;
+      transform: rotate(-90deg);
+      transition: stroke-dashoffset 1s linear;
+    }
+    #countdown-ring-bg {
+      fill: none;
+      stroke: #333;
+      stroke-width: 4;
+    }
+    #countdown-text {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 1rem;
+      font-weight: 700;
+      color: #00cfff;
+      pointer-events: none;
+    }
+
+    /* ---- status bar ---- */
+    .status-bar {
+      width: 100%;
+      max-width: 660px;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 0.5rem 0.8rem;
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      font-size: 0.85rem;
+    }
+    .state { font-weight: 700; }
+    .state-idle         { color: #888; }
+    .state-initializing { color: #ffa500; }
+    .state-ready        { color: #00ff88; }
+    .state-collecting   { color: #00cfff; }
+    .state-analyzing    { color: #ffa500; }
+    .state-completed    { color: #00ff88; }
+    .state-error        { color: #ff4040; }
+    .constraints.ok   { color: #00ff88; }
+    .constraints.warn { color: #ff4040; }
+
+    /* ---- constraint violations overlay (above start button) ---- */
+    #constraint-bar {
+      position: absolute;
+      bottom: 58px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+      justify-content: center;
+      z-index: 10;
+      pointer-events: none;
+      min-height: 0;
+    }
+    .constraint-badge {
+      background: rgba(255, 64, 64, 0.88);
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      backdrop-filter: blur(4px);
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+    }
+
+    /* ---- optical quality star rating (bottom-right of video) ---- */
+    #star-rating {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      display: none;
+      align-items: center;
+      gap: 3px;
+      background: rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(4px);
+      border-radius: 999px;
+      padding: 4px 10px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .star-icon {
+      font-size: 1.15rem;
+      line-height: 1;
+      color: #3a3a3a;
+      transition: color 0.25s;
+    }
+    .star-icon.filled { color: #ffd700; }
+
+    #progress { font-size: 0.85rem; color: #aaa; }
+
+    /* ---- signals panel: overlaid top-left of the camera ---- */
+    #signals-panel {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      z-index: 10;
+      width: 160px;
+      max-height: calc(100% - 60px); /* leave room for the bottom button bar */
+      background: rgba(15, 15, 15, 0.82);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .signals-header {
+      padding: 0.35rem 0.6rem;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #666;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    #signals-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .signal-card {
+      display: grid;
+      grid-template-columns: 1.2rem 1fr auto;
+      align-items: center;
+      gap: 0.2rem;
+      padding: 0.28rem 0.6rem;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      transition: background 0.2s;
+    }
+    .signal-card:last-child { border-bottom: none; }
+    .signal-card.signal-final { background: rgba(0,207,255,0.06); }
+    .signal-icon { font-size: 0.8rem; text-align: center; }
+    .signal-label {
+      font-size: 0.65rem;
+      color: #888;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .signal-value {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #00ff88;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .signal-card.signal-final .signal-value { color: #00cfff; }
+
+    #results {
+      width: 100%;
+      max-width: 660px;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 1rem;
+      min-height: 60px;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <h1>DFX Health Monitor</h1>
+
+  <div class="config-panel">
+    <label for="region">Server Region</label>
+    <select id="region">
+      <option value="https://api.deepaffex.cn">China (api.deepaffex.cn)</option>
+      <option value="https://api.deepaffex.ai">International (api.deepaffex.ai)</option>
+    </select>
+
+    <label for="licenseKey">License Key</label>
+    <input id="licenseKey" type="text" name="dfx-license-key" autocomplete="on"
+           placeholder="Your DFX organization license key" />
+
+    <label for="studyId">Study ID</label>
+    <input id="studyId" type="text" name="dfx-study-id" autocomplete="on"
+           placeholder="DFX Study ID" />
+
+    <button id="prepareBtn">&#9889; Prepare Measure</button>
+  </div>
+
+  <div class="video-wrap">
+    <!-- signals panel (top-left overlay) -->
+    <div id="signals-panel">
+      <div class="signals-header">Live Signals</div>
+      <div id="signals-list"></div>
+    </div>
+
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="overlay"></canvas>
+
+    <!-- loading progress overlay -->
+    <div id="init-overlay">
+      <div id="init-label">Initializing…</div>
+      <div class="progress-track"><div class="progress-fill" id="init-fill"></div></div>
+      <div id="init-pct">0%</div>
+    </div>
+
+    <!-- countdown ring (top-right of video) -->
+    <div id="countdown-wrap">
+      <svg id="countdown-svg" viewBox="0 0 52 52">
+        <circle id="countdown-ring-bg" cx="26" cy="26" r="22"/>
+        <circle id="countdown-ring"    cx="26" cy="26" r="22"/>
+      </svg>
+      <span id="countdown-text">30</span>
+    </div>
+
+    <!-- constraint violations overlay (above start button) -->
+    <div id="constraint-bar"></div>
+
+    <!-- optical quality star rating (bottom-right) -->
+    <div id="star-rating">
+      <span class="star-icon">&#9733;</span>
+      <span class="star-icon">&#9733;</span>
+      <span class="star-icon">&#9733;</span>
+      <span class="star-icon">&#9733;</span>
+      <span class="star-icon">&#9733;</span>
+    </div>
+
+    <!-- measure / cancel buttons (bottom-centre of video) -->
+    <div class="video-btn-bar">
+      <button id="startBtn" disabled style="display:none">&#9654; Start Measurement</button>
+    </div>
+    </div><!-- /.video-wrap -->
+
+  <div class="status-bar">
+    <span id="state" class="state state-idle">IDLE</span>
+    <span id="constraints" class="constraints ok">&#8212;</span>
+    <span id="progress">&#8212;</span>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
